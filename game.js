@@ -7,8 +7,9 @@ const cell = canvas.width / size;
 const images = {};
 const popup = $('popup');
 const pad = [...document.querySelectorAll('[data-dir]')];
-let game, timed = false, muted = false, audio, swipe, last = 0;
+let game, timed = false, muted = false, audio, swipe, last = 0, rafId = 0;
 let particles = [], labels = [];
+const hudCache = {};
 
 function read(key) {
   try { return Number(localStorage.getItem(key)) || 0; } catch { return 0; }
@@ -50,6 +51,7 @@ function start() {
   game = new Game(timed);
   labels = [];
   particles = [];
+  for (const k in hudCache) delete hudCache[k];
   swipe = null;
   $('menu').hidden = true;
   $('field').hidden = false;
@@ -57,12 +59,14 @@ function start() {
   $('mode-icon').setAttribute('href', timed ? '#timer' : '#classic');
   canvas.style.outlineColor = timed ? '#64f4db' : '#3cc6f9';
   last = performance.now();
+  scheduleFrame();
   sound(523,659,784);
 }
 
 function home() {
   popup.close();
   game = null;
+  stopFrame();
   $('menu').hidden = false;
   $('field').hidden = true;
   selectMode(timed);
@@ -90,8 +94,8 @@ function pause() {
   if (!['playing','paused'].includes(game?.state)) return;
   game.pause();
   swipe = null;
-  if (game.state === 'paused') dialog();
-  else { popup.close(); last = performance.now(); }
+  if (game.state === 'paused') { stopFrame(); dialog(); }
+  else { popup.close(); last = performance.now(); scheduleFrame(); }
 }
 function toggleAudio() {
   muted = !muted;
@@ -155,22 +159,48 @@ canvas.onpointermove = e => {
 };
 canvas.onpointerup = canvas.onpointercancel = () => { swipe = null; };
 
+function setText(id, val) {
+  if (hudCache[id] !== val) { hudCache[id] = val; $(id).textContent = val; }
+}
+function setScaleX(id, val) {
+  const rounded = Math.round(val * 200) / 200;
+  if (hudCache[id] !== rounded) {
+    hudCache[id] = rounded;
+    $(id).style.transform = 'scaleX(' + rounded + ')';
+  }
+}
+
 function hud(g) {
-  $('score').textContent = format(g.score);
-  $('best').textContent = best();
-  $('level').textContent = timed ? 'Còn lại' : 'Cấp '+g.level;
+  setText('score', format(g.score));
+  setText('best', best());
+  setText('level', timed ? 'Còn lại' : 'Cấp ' + g.level);
   const secs = Math.ceil(g.remaining);
-  $('count').textContent = timed ? Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0') : g.eaten%5+' / 5';
-  $('count').style.color = timed && secs<=10 ? '#ff7c7c' : '';
-  $('progress').style.transform = 'scaleX('+(timed ? g.remaining/60 : g.eaten%5/5)+')';
-  $('combo').textContent = '×'+Math.max(1,g.combo);
-  $('chain').style.transform = 'scaleX('+g.comboLeft/4+')';
-  $('blocked').hidden = !g.blocked;
-  $('rewards').hidden = !!g.blocked;
-  $('gold').textContent = g.bonus ? g.bonusLeft.toFixed(1)+'s' : '+50';
-  for (const b of pad) {
-    b.classList.toggle('active',+b.dataset.dir === g.direction);
-    b.classList.toggle('queued',+b.dataset.dir === g.turns.at(-1));
+  const countText = timed ? Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0') : (g.eaten % 5) + ' / 5';
+  setText('count', countText);
+  const countColor = timed && secs <= 10 ? '#ff7c7c' : '';
+  if (hudCache.countColor !== countColor) {
+    hudCache.countColor = countColor;
+    $('count').style.color = countColor;
+  }
+  setScaleX('progress', timed ? g.remaining / 60 : (g.eaten % 5) / 5);
+  setText('combo', '×' + Math.max(1, g.combo));
+  setScaleX('chain', g.comboLeft / 4);
+  const blocked = !!g.blocked;
+  if (hudCache.blocked !== blocked) {
+    hudCache.blocked = blocked;
+    $('blocked').hidden = !blocked;
+    $('rewards').hidden = blocked;
+  }
+  setText('gold', g.bonus ? g.bonusLeft.toFixed(1) + 's' : '+50');
+  const queued = g.turns.at(-1);
+  if (hudCache.dir !== g.direction || hudCache.queued !== queued) {
+    hudCache.dir = g.direction;
+    hudCache.queued = queued;
+    for (const b of pad) {
+      const d = +b.dataset.dir;
+      b.classList.toggle('active', d === g.direction);
+      b.classList.toggle('queued', d === queued);
+    }
   }
 }
 
@@ -204,10 +234,8 @@ function effects(g) {
 function sprite(img,x,y,w) { ctx.drawImage(img,x-w/2,y-w/2,w,w); }
 function fruit([i,j],golden=false) {
   const x=(i+.5)*cell, y=(j+.5)*cell;
-  ctx.save();
-  ctx.shadowColor = golden ? 'gold' : '#ff315c';
-  ctx.shadowBlur = 22;
-  sprite(golden ? images.gold : images.apple,x,y,34+2*Math.sin(game.time*4.5));
+  const s = 34 + 2 * Math.sin(game.time * 4.5);
+  sprite(golden ? images.goldGlow : images.appleGlow, x, y, s * 2.1);
   if (golden) {
     ctx.beginPath();
     ctx.arc(x,y,18,-Math.PI/2,Math.PI*(game.bonusLeft*.4-.5));
@@ -215,7 +243,6 @@ function fruit([i,j],golden=false) {
     ctx.lineWidth = 2;
     ctx.stroke();
   }
-  ctx.restore();
 }
 const mix = (a,b,t) => a.map((v,i)=>v+(b[i]-v)*t);
 const delta = n => n - Math.round(n/size)*size;
@@ -277,26 +304,40 @@ function draw(g) {
   if (g.apple) fruit(g.apple);
   if (g.bonus) fruit(g.bonus,true);
   if (g.crashAt === undefined) drawSnake(g);
-  particles = particles.filter(p=>g.time-p.at<p.life);
-  for (const p of particles) {
-    const t=g.time-p.at, dist=t*p.speed;
-    ctx.fillStyle=p.color;
-    ctx.beginPath();
-    ctx.arc(p.x+Math.cos(p.angle)*dist,p.y+Math.sin(p.angle)*dist+45*t*t,4*(1-t/p.life),0,2*Math.PI);
-    ctx.fill();
+  if (particles.length) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i], t = g.time - p.at;
+      if (t >= p.life) { particles.splice(i, 1); continue; }
+      const dist = t * p.speed;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x + Math.cos(p.angle) * dist, p.y + Math.sin(p.angle) * dist + 45 * t * t,
+        4 * (1 - t / p.life), 0, 2 * Math.PI);
+      ctx.fill();
+    }
   }
-  labels = labels.filter(l=>g.time-l.at<.8);
-  for (const l of labels) {
-    const t=g.time-l.at;
-    ctx.font='900 24px "Segoe UI",sans-serif';
-    ctx.textAlign='center';
-    ctx.fillStyle=l.golden?'gold':'#c3ff41';
-    ctx.globalAlpha=Math.min(1,(.8-t)*3);
-    ctx.fillText('+'+l.points,Math.max(36,Math.min(604,(l.head[0]+.5)*cell)),Math.max(24,l.head[1]*cell-70*t));
-    ctx.globalAlpha=1;
+  if (labels.length) {
+    ctx.font = '900 24px "Segoe UI",sans-serif';
+    ctx.textAlign = 'center';
+    for (let i = labels.length - 1; i >= 0; i--) {
+      const l = labels[i], t = g.time - l.at;
+      if (t >= .8) { labels.splice(i, 1); continue; }
+      ctx.fillStyle = l.golden ? 'gold' : '#c3ff41';
+      ctx.globalAlpha = Math.min(1, (.8 - t) * 3);
+      ctx.fillText('+' + l.points, Math.max(36, Math.min(604, (l.head[0] + .5) * cell)),
+        Math.max(24, l.head[1] * cell - 70 * t));
+    }
+    ctx.globalAlpha = 1;
   }
 }
+function scheduleFrame() {
+  if (!rafId) rafId = requestAnimationFrame(frame);
+}
+function stopFrame() {
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+}
 function frame(now) {
+  rafId = 0;
   if (game && ['playing','crash'].includes(game.state)) {
     game.update(Math.max(0,Math.min(.1,(now-last)/1000)));
     effects(game);
@@ -305,10 +346,32 @@ function frame(now) {
     if (game.state === 'over' || game.state === 'win') {
       if (!game.crashAt) sound(523,659,784,1047);
       dialog();
+    } else {
+      last = now;
+      scheduleFrame();
+      return;
     }
   }
-  last=now;
-  requestAnimationFrame(frame);
+  last = now;
+}
+
+function makeGlowSprite(img, color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 6, 64, 64, 58);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  g.drawImage(img, 33, 33, 62, 62);
+  return c;
+}
+function downscaleSprite(img, size) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  c.getContext('2d').drawImage(img, 0, 0, size, size);
+  return c;
 }
 
 for (let i=0;i<18;i++) {
@@ -326,7 +389,9 @@ Promise.all(Object.entries(sprites).map(async ([name,src])=>{
   await img.decode();
   images[name]=img;
 })).then(()=>{
+  images.head = downscaleSprite(images.head, 128);
+  images.appleGlow = makeGlowSprite(images.apple, 'rgba(255,49,92,0.55)');
+  images.goldGlow = makeGlowSprite(images.gold, 'rgba(255,215,0,0.6)');
   $('start').disabled=false;
   $('start').querySelector('span').textContent='Chơi ngay';
-  requestAnimationFrame(frame);
 }).catch(()=>{ $('hint').textContent='Không tải được hình ảnh. Hãy tải lại trang.'; });
