@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#041f29">
+  <meta name="description" content="Chơi Rắn săn mồi trong Rừng đom đóm. Săn táo vàng, nối combo ×5 và thử thách 60 giây xuyên tường.">
+  <title>Rắn săn mồi • Rừng đom đóm</title>
+  <link rel="icon" href="apple.png">
+  <link rel="stylesheet" href="game.css">
+  <link rel="preload" as="image" href="board.png">
+  <link rel="preload" as="image" href="assets/lake.png" fetchpriority="low">
+  <script type="module" src="game.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <symbol id="sound" viewBox="0 0 24 24"><path d="M3 8h4l6-5v18l-6-5H3z" fill="currentColor" stroke="none"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+      <symbol id="mute" viewBox="0 0 24 24"><path d="M3 8h4l6-5v18l-6-5H3z" fill="currentColor" stroke="none"/><path d="m16 9 6 6m0-6-6 6"/></symbol>
+      <symbol id="cup" viewBox="0 0 24 24"><path d="M6 3h12v6q0 7-6 7T6 9ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 4v5m-5 0h10"/></symbol>
+      <symbol id="classic" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="6"/><path d="M5 12h5m-2.5-2.5v5M15 13h.3M18 10h.3"/></symbol>
+      <symbol id="timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="9"/><path d="M10 1h4m-2 7v5l3 2"/></symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="5" d="M7 5v14M17 5v14"/></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path d="M5 3v18l15-9z" fill="currentColor"/></symbol>
+    </defs>
+  </svg>
+  <main>
+    <section id="menu" aria-label="Chọn chế độ">
+      <div class="tools">
+        <button class="round" id="help" aria-label="Cách chơi">?</button>
+        <button class="round audio" aria-label="Tắt âm thanh"><svg><use href="#sound"/></svg></button>
+      </div>
+      <img class="title" src="assets/title.png" alt="Rắn săn mồi">
+      <div class="choices">
+        <div class="record"><svg><use href="#cup"/></svg> Kỷ lục <b id="menu-best">0000</b></div>
+        <div class="modes">
+          <button id="normal" aria-pressed="true"><svg><use href="#classic"/></svg>Cổ điển</button>
+          <button id="rush" aria-pressed="false"><svg><use href="#timer"/></svg>60 giây</button>
+        </div>
+        <div id="hint">Tránh tường và đừng cắn vào thân!</div>
+        <button id="start" class="action" disabled><svg><use href="#play"/></svg><span>Đang tải…</span><kbd>Enter</kbd></button>
+        <div class="instructions"><kbd>WASD</kbd> hoặc phím mũi tên</div>
+        <div class="mobile-tip">Vuốt trên bàn chơi để đổi hướng</div>
+      </div>
+    </section>
+    <section id="field" hidden>
+      <div class="board"><canvas width="640" height="640" aria-label="Bàn chơi rắn săn mồi"></canvas></div>
+      <aside>
+        <div class="toolbar">
+          <strong><svg><use id="mode-icon" href="#classic"/></svg><span id="mode">Cổ điển</span></strong>
+          <button class="round audio" aria-label="Tắt âm thanh"><svg><use href="#sound"/></svg></button>
+          <button class="round" id="stop" aria-label="Tạm dừng"><svg><use href="#pause"/></svg></button>
+        </div>
+        <div class="scores">
+          <img src="assets/snake_head.png" alt="">
+          <div class="score">ĐIỂM <b id="score">0000</b></div>
+          <div class="record"><svg><use href="#cup"/></svg> Kỷ lục <b id="best">0000</b></div>
+        </div>
+        <div class="stats">
+          <div><div class="row"><span id="level">Cấp 1</span><b id="count">0 / 5</b></div><div class="track"><i id="progress"></i></div></div>
+          <div><div class="row">Combo <b id="combo">×1</b></div><div class="track"><i id="chain"></i></div></div>
+        </div>
+        <div class="controls">
+          <div class="pad">
+            <button data-dir="0" aria-label="Lên">W</button>
+            <button data-dir="3" aria-label="Trái">A</button>
+            <button data-dir="2" aria-label="Xuống">S</button>
+            <button data-dir="1" aria-label="Phải">D</button>
+          </div>
+          <div id="rewards"><div><img src="apple.png" alt="Táo đỏ">+10</div><div><img src="gold.png" alt="Táo vàng"><span id="gold">+50</span></div></div>
+          <div id="blocked" hidden>Muốn quay đầu?<br>Rẽ 90° hai lần</div>
+        </div>
+        <div class="bottom">
+          <button id="home">Về menu</button>
+          <button id="retry"><kbd>R</kbd>Chơi lại</button>
+        </div>
+      </aside>
+    </section>
+    <dialog id="popup">
+      <small id="reason"></small><h1 id="heading">Cách chơi</h1>
+      <div id="guide">
+        <p>Dùng WASD, phím mũi tên hoặc vuốt để rẽ 90°. Cứ 5 quả, rắn tăng tốc.</p>
+        <div class="fruit"><img src="apple.png" alt="Táo đỏ">+10 điểm <img src="gold.png" alt="Táo vàng">+50 điểm</div>
+        <p>Táo vàng chỉ xuất hiện trong 5 giây. Ăn tiếp trong 4 giây để nhân điểm, tối đa ×5.</p>
+        <p>Chỉ chế độ 60 giây cho phép xuyên tường. Cắn vào thân sẽ kết thúc ván.</p>
+        <p class="instructions">P tạm dừng · R chơi lại · M bật/tắt âm thanh</p>
+      </div>
+      <div id="summary" hidden>
+        <div>Điểm<b id="total"></b></div><div>Số táo<b id="eaten"></b></div><div>Combo max<b id="max"></b></div>
+      </div>
+      <button id="confirm" class="action"></button>
+      <button id="back">Về menu <kbd>Esc</kbd></button>
+    </dialog>
+    <noscript>Hãy bật JavaScript để chơi Rắn săn mồi.</noscript>
+  </main>
+</body>
+</html>
